@@ -30,7 +30,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now ghost-commit
 curl http://127.0.0.1:3000/api/health
 ```
 
-Put Caddy (or nginx) in front for HTTPS: see `deploy/Caddyfile`. Then set the GitHub App's webhook URL to `https://ghost.example.com/api/webhook` (same secret as `WEBHOOK_SECRET`) and install the App on a repo.
+Put a reverse proxy in front for HTTPS: `deploy/nginx-ghost-commit.conf` (nginx) or `deploy/Caddyfile` (Caddy, only if nothing else uses ports 80/443). Then set the GitHub App's webhook URL to `https://ghost.example.com/api/webhook` (same secret as `WEBHOOK_SECRET`) and install the App on a repo.
 
 Logs: `journalctl -u ghost-commit -f`. Updates: `git pull && npm ci && npm run build && sudo systemctl restart ghost-commit`.
 
