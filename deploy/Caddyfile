@@ -1,0 +1,4 @@
+# Replace with your domain. Caddy obtains the TLS certificate automatically.
+ghost.example.com {
+	reverse_proxy 127.0.0.1:3000
+}

@@ -1,0 +1,21 @@
+[Unit]
+Description=Ghost Commit webhook server
+After=network.target
+
+[Service]
+Type=simple
+User=ghost
+WorkingDirectory=/opt/ghost-commit
+EnvironmentFile=/etc/ghost-commit.env
+ExecStart=/usr/bin/node dist/src/server.js
+Restart=on-failure
+TimeoutStopSec=70
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+# kiro-cli keeps its login session under the service user's home.
+ReadWritePaths=/home/ghost
+
+[Install]
+WantedBy=multi-user.target
