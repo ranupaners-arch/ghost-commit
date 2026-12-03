@@ -10,10 +10,11 @@ sudo -u ghost npm ci && sudo -u ghost npm run build
 sudo -u ghost kiro-cli login        # once, so the service can reach the Kiro agent
 ```
 
-Create `/etc/ghost-commit.env` (mode 600, owned by root):
+Copy the GitHub App private key (.pem) to `/etc/ghost-commit.pem`, then create `/etc/ghost-commit.env` (mode 600):
 
 ```
-GITHUB_TOKEN=...
+APP_ID=...
+PRIVATE_KEY_PATH=/etc/ghost-commit.pem   # chmod 600, readable by the ghost user
 WEBHOOK_SECRET=...
 PUBLIC_URL=https://ghost.example.com
 PORT=3000
@@ -29,9 +30,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now ghost-commit
 curl http://127.0.0.1:3000/api/health
 ```
 
-Put Caddy (or nginx) in front for HTTPS: see `deploy/Caddyfile`. Then add the GitHub webhook:
-payload URL `https://ghost.example.com/api/webhook`, content type `application/json`,
-the same secret, events `push` and `pull_request`.
+Put Caddy (or nginx) in front for HTTPS: see `deploy/Caddyfile`. Then set the GitHub App's webhook URL to `https://ghost.example.com/api/webhook` (same secret as `WEBHOOK_SECRET`) and install the App on a repo.
 
 Logs: `journalctl -u ghost-commit -f`. Updates: `git pull && npm ci && npm run build && sudo systemctl restart ghost-commit`.
 

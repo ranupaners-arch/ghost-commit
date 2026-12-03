@@ -19,7 +19,8 @@ function pushPayload(after: string, extra: Record<string, unknown> = {}) {
     before: "1".repeat(40),
     after,
     repository: { full_name: "o/r" },
-    sender: { login: "alice" },
+    installation: { id: 42 },
+    sender: { login: "alice", type: "User" },
     commits: [{ message: "fix a\n\nbody" }],
     ...extra,
   };
@@ -30,6 +31,8 @@ function prPayload(sha: string, action = "opened") {
     action,
     number: 7,
     repository: { full_name: "o/r" },
+    installation: { id: 42 },
+    sender: { login: "alice", type: "User" },
     pull_request: { number: 7, title: "Add a", user: { login: "alice" }, head: { sha, ref: "feat" } },
   };
 }
@@ -70,6 +73,11 @@ describe("extractContext", () => {
     expect(extractContext("pull_request", prPayload("b".repeat(40)))?.prNumber).toBe(7);
     expect(extractContext("pull_request", prPayload("b".repeat(40), "closed"))).toBeNull();
   });
+  it("skips bots and payloads without an installation", () => {
+    const bot = pushPayload("a".repeat(40), { sender: { login: "dependabot[bot]", type: "Bot" } });
+    expect(extractContext("push", bot)).toBeNull();
+    expect(extractContext("push", pushPayload("a".repeat(40), { installation: undefined }))).toBeNull();
+  });
   it("returns null for malformed payloads", () => {
     expect(extractContext("push", null)).toBeNull();
     expect(extractContext("pull_request", {})).toBeNull();
@@ -84,7 +92,7 @@ describe("processEvent", () => {
 
   it("posts a commit comment for a push and never twice for the same SHA", async () => {
     const { octokit, createCommitComment } = fakeOctokit();
-    const deps = { octokit, generator, publicUrl: "https://x.test", log: quietLog };
+    const deps = { getOctokit: async () => octokit, generator, publicUrl: "https://x.test", log: quietLog };
     const sha = "c".repeat(40);
     const item = { event: "push" as const, delivery: "d1", payload: pushPayload(sha) };
     expect(await processEvent(deps, item)).toBe("posted");
@@ -97,7 +105,7 @@ describe("processEvent", () => {
 
   it("posts a PR comment with the audio link", async () => {
     const { octokit, createComment } = fakeOctokit();
-    const deps = { octokit, generator, publicUrl: "https://x.test/", log: quietLog };
+    const deps = { getOctokit: async () => octokit, generator, publicUrl: "https://x.test/", log: quietLog };
     const item = { event: "pull_request" as const, delivery: "d", payload: prPayload("d".repeat(40)) };
     expect(await processEvent(deps, item)).toBe("posted");
     const body = createComment.mock.calls[0][0].body as string;
@@ -109,7 +117,7 @@ describe("processEvent", () => {
     generator = { generate: vi.fn().mockResolvedValue({ ...story, hauntedFiles: ["src/invented.ts"] }) };
     const sha = "e".repeat(40);
     const out = await processEvent(
-      { octokit, generator, publicUrl: "", log: quietLog },
+      { getOctokit: async () => octokit, generator, publicUrl: "", log: quietLog },
       { event: "push", delivery: "d", payload: pushPayload(sha) },
     );
     expect(out).toBe("invalid-story");
@@ -120,7 +128,7 @@ describe("processEvent", () => {
   it("releases the SHA after an error so a redelivery can retry", async () => {
     const { octokit } = fakeOctokit();
     generator = { generate: vi.fn().mockRejectedValueOnce(new Error("boom")).mockResolvedValue(story) };
-    const deps = { octokit, generator, publicUrl: "", log: quietLog };
+    const deps = { getOctokit: async () => octokit, generator, publicUrl: "", log: quietLog };
     const item = { event: "push" as const, delivery: "d", payload: pushPayload("f".repeat(40)) };
     expect(await processEvent(deps, item)).toBe("error");
     expect(await processEvent(deps, item)).toBe("posted");
@@ -130,10 +138,28 @@ describe("processEvent", () => {
     const { octokit } = fakeOctokit();
     const log = vi.fn();
     await processEvent(
-      { octokit, generator, publicUrl: "", log },
+      { getOctokit: async () => octokit, generator, publicUrl: "", log },
       { event: "push", delivery: "d", payload: pushPayload("9".repeat(40)) },
     );
     expect(JSON.stringify(log.mock.calls)).not.toContain("+x");
+  });
+});
+
+describe("rate limit", () => {
+  it("stops generating once the installation budget is spent", async () => {
+    process.env.DAILY_LIMIT = "1";
+    const { octokit } = fakeOctokit();
+    const generator = { generate: vi.fn().mockResolvedValue(story) };
+    const deps = { getOctokit: async () => octokit, generator, publicUrl: "", log: quietLog };
+    const mk = (sha: string) => ({
+      event: "push" as const,
+      delivery: "d",
+      payload: pushPayload(sha, { installation: { id: 999 } }),
+    });
+    expect(await processEvent(deps, mk("2".repeat(40)))).toBe("posted");
+    expect(await processEvent(deps, mk("3".repeat(40)))).toBe("rate-limited");
+    expect(generator.generate).toHaveBeenCalledTimes(1);
+    delete process.env.DAILY_LIMIT;
   });
 });
 
@@ -143,7 +169,7 @@ describe("drainQueue", () => {
     const generator = { generate: vi.fn().mockResolvedValue(story) };
     enqueue({ event: "push", delivery: "1", payload: pushPayload("7".repeat(40)) });
     enqueue({ event: "push", delivery: "2", payload: pushPayload("8".repeat(40)) });
-    await drainQueue({ octokit, generator, publicUrl: "", log: quietLog });
+    await drainQueue({ getOctokit: async () => octokit, generator, publicUrl: "", log: quietLog });
     expect(queueLength()).toBe(0);
     expect(generator.generate).toHaveBeenCalledTimes(2);
   });

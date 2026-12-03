@@ -27,7 +27,7 @@ api/webhook.ts ──► verify signature ──► enqueue ──► 200 OK
 
 ```bash
 npm install
-cp .env.example .env   # fill in GITHUB_TOKEN and WEBHOOK_SECRET
+cp .env.example .env   # fill in APP_ID, PRIVATE_KEY_PATH and WEBHOOK_SECRET
 npm run dev            # or: vercel dev
 ```
 

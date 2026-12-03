@@ -1,4 +1,4 @@
-import { Octokit } from "octokit";
+import { getInstallationOctokit, isAuthConfigured } from "./auth.js";
 import { enqueue, hasStory } from "./cache.js";
 import { createStoryGeneratorFromEnv } from "./story.js";
 import { routeEvent, verifySignature } from "./webhook.js";
@@ -26,8 +26,7 @@ export function handleWebhook(req: WebhookRequest, schedule: Schedule): WebhookR
   if (req.method !== "POST") return { status: 405, body: { error: "method not allowed" } };
 
   const secret = process.env.WEBHOOK_SECRET ?? "";
-  const token = process.env.GITHUB_TOKEN ?? "";
-  if (!secret || !token) return { status: 500, body: { error: "webhook not configured" } };
+  if (!secret || !isAuthConfigured()) return { status: 500, body: { error: "webhook not configured" } };
 
   if (!verifySignature(secret, req.body, header(req, "x-hub-signature-256"))) {
     return { status: 401, body: { error: "invalid signature" } };
@@ -54,7 +53,7 @@ export function handleWebhook(req: WebhookRequest, schedule: Schedule): WebhookR
     process.env.PUBLIC_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "");
   schedule(
     drainQueue({
-      octokit: new Octokit({ auth: token }),
+      getOctokit: getInstallationOctokit,
       generator: createStoryGeneratorFromEnv(),
       publicUrl,
     }),

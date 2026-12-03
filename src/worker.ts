@@ -9,6 +9,7 @@ import {
   summarizeDiff,
   type ChangeSummary,
 } from "./diff.js";
+import { tryConsume } from "./limit.js";
 import { validateStory, type StoryGenerator } from "./story.js";
 
 const ZERO_SHA = /^0+$/;
@@ -20,6 +21,7 @@ export type EventContext = {
   kind: "push" | "pull_request";
   owner: string;
   repo: string;
+  installationId: number;
   sha: string;
   branch: string;
   author: string;
@@ -54,6 +56,10 @@ export function extractContext(
   const p = obj(payload);
   const [owner = "", repo = ""] = str(obj(p.repository).full_name).split("/");
   if (!owner || !repo) return null;
+  const installationId = obj(p.installation).id;
+  if (typeof installationId !== "number") return null;
+  // Skip bots (Dependabot, Renovate, ...): no stories for automated changes.
+  if (str(obj(p.sender).type) === "Bot") return null;
 
   if (event === "pull_request") {
     if (!PR_ACTIONS.has(str(p.action))) return null;
@@ -64,6 +70,7 @@ export function extractContext(
     if (!sha || !Number.isInteger(number) || !author) return null;
     return {
       kind: "pull_request",
+      installationId,
       owner,
       repo,
       sha,
@@ -83,6 +90,7 @@ export function extractContext(
   if (!author) return null;
   return {
     kind: "push",
+    installationId,
     owner,
     repo,
     sha,
@@ -94,13 +102,13 @@ export function extractContext(
 }
 
 export type WorkerDeps = {
-  octokit: Octokit;
+  getOctokit: (installationId: number) => Promise<Octokit>;
   generator: StoryGenerator;
   publicUrl: string;
   log?: (fields: Record<string, unknown>) => void;
 };
 
-export type Outcome = "posted" | "skipped" | "duplicate" | "invalid-story" | "error";
+export type Outcome = "posted" | "skipped" | "duplicate" | "rate-limited" | "invalid-story" | "error";
 
 const defaultLog = (fields: Record<string, unknown>) => console.log(JSON.stringify(fields));
 
@@ -122,12 +130,17 @@ export async function processEvent(deps: WorkerDeps, item: QueuedEvent): Promise
 
   let outcome: Outcome = "error";
   try {
+    if (!tryConsume(ctx.installationId)) {
+      outcome = "rate-limited";
+      return outcome;
+    }
+    const octokit = await deps.getOctokit(ctx.installationId);
     const files =
       ctx.kind === "pull_request"
-        ? await fetchPullRequestDiff(deps.octokit, ctx.owner, ctx.repo, ctx.prNumber as number)
+        ? await fetchPullRequestDiff(octokit, ctx.owner, ctx.repo, ctx.prNumber as number)
         : ctx.base
-          ? await fetchPushDiff(deps.octokit, ctx.owner, ctx.repo, ctx.base, ctx.sha)
-          : await fetchCommitDiff(deps.octokit, ctx.owner, ctx.repo, ctx.sha);
+          ? await fetchPushDiff(octokit, ctx.owner, ctx.repo, ctx.base, ctx.sha)
+          : await fetchCommitDiff(octokit, ctx.owner, ctx.repo, ctx.sha);
     const summary: ChangeSummary = summarizeDiff(
       repoName,
       ctx.branch,
@@ -146,9 +159,9 @@ export async function processEvent(deps: WorkerDeps, item: QueuedEvent): Promise
 
     const audioUrl = getAudioUrl(story, deps.publicUrl);
     if (ctx.kind === "pull_request") {
-      await postPrComment(deps.octokit, ctx.owner, ctx.repo, ctx.prNumber as number, story, audioUrl);
+      await postPrComment(octokit, ctx.owner, ctx.repo, ctx.prNumber as number, story, audioUrl);
     } else {
-      await postCommitComment(deps.octokit, ctx.owner, ctx.repo, ctx.sha, story, audioUrl);
+      await postCommitComment(octokit, ctx.owner, ctx.repo, ctx.sha, story, audioUrl);
     }
     putStory(ctx.sha, story);
     outcome = "posted";

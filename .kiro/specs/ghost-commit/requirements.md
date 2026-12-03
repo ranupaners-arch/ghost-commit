@@ -21,7 +21,7 @@ Ghost Commit is a GitHub bot that turns commit history into short AI-narrated ho
 1. WHEN GitHub sends a `push` or `pull_request` event to `POST /api/webhook`, THE SYSTEM SHALL respond 200 within 2 seconds and process the event asynchronously.
 2. WHEN the `X-Hub-Signature-256` header is missing or does not match the configured `WEBHOOK_SECRET`, THE SYSTEM SHALL respond 401 and process nothing.
 3. WHEN an unsupported event type arrives, THE SYSTEM SHALL respond 200 and ignore it.
-4. WHEN the server starts without `GITHUB_TOKEN` or `WEBHOOK_SECRET` set, THE SYSTEM SHALL refuse to serve the webhook route.
+4. WHEN the server starts without `APP_ID`, the App private key, or `WEBHOOK_SECRET` set, THE SYSTEM SHALL refuse to serve the webhook route.
 
 ### Requirement 2: Diff fetching and summarization
 
