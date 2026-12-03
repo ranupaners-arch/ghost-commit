@@ -42,3 +42,11 @@ describe("validateStory", () => {
     expect(problems.length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe("validateStory strictness", () => {
+  it("rejects extra keys and a victim that is not the author", () => {
+    const problems = validateStory({ ...goodStory, extra: 1, victim: "mallory" }, summary);
+    expect(problems.some((p) => p.includes("unexpected keys"))).toBe(true);
+    expect(problems.some((p) => p.includes("victim"))).toBe(true);
+  });
+});

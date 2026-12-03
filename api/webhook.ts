@@ -1,6 +1,9 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { Octokit } from "octokit";
+import { waitUntil } from "@vercel/functions";
 import { enqueue, hasStory } from "../src/cache.js";
+import { createStoryGeneratorFromEnv } from "../src/story.js";
+import { drainQueue } from "../src/worker.js";
 import { routeEvent, verifySignature } from "../src/webhook.js";
 
 function readRawBody(req: VercelRequest): Promise<Buffer> {
@@ -15,7 +18,7 @@ function readRawBody(req: VercelRequest): Promise<Buffer> {
 /**
  * POST /api/webhook — GitHub webhook entrypoint.
  * Verifies the signature, enqueues the event, answers 200 fast.
- * Full processing (diff -> story -> comment) runs from the queue (see tasks.md Day 2).
+ * Full processing (diff -> story -> comment) runs from the queue after the response.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method === "GET") {
@@ -61,7 +64,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).json({ status: "duplicate", event, delivery });
   }
 
-  enqueue({ event: routed, delivery, payload });
-  void new Octokit({ auth: token }); // client is constructed where the worker runs (Day 2)
+  enqueue({ event: routed, delivery: Array.isArray(delivery) ? (delivery[0] ?? "") : delivery, payload });
+  const publicUrl =
+    process.env.PUBLIC_URL || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "");
+  // Answer now; the diff -> story -> comment work continues after the response.
+  waitUntil(
+    drainQueue({
+      octokit: new Octokit({ auth: token }),
+      generator: createStoryGeneratorFromEnv(),
+      publicUrl,
+    }),
+  );
   return res.status(200).json({ status: "queued", event, delivery });
 }

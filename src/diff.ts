@@ -46,6 +46,17 @@ export async function fetchPushDiff(
   return (data.files ?? []).map((f) => ({ filename: f.filename, patch: f.patch }));
 }
 
+/** Fetch the diff of a single commit (used when a push has no usable base, e.g. a new branch). */
+export async function fetchCommitDiff(
+  octokit: Octokit,
+  owner: string,
+  repo: string,
+  sha: string,
+): Promise<{ filename: string; patch?: string }[]> {
+  const { data } = await octokit.rest.repos.getCommit({ owner, repo, ref: sha });
+  return (data.files ?? []).map((f) => ({ filename: f.filename, patch: f.patch }));
+}
+
 /** Build a budgeted change summary from raw diff files. Pure function. */
 export function summarizeDiff(
   repo: string,

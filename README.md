@@ -31,6 +31,9 @@ cp .env.example .env   # fill in GITHUB_TOKEN and WEBHOOK_SECRET
 npm run dev            # or: vercel dev
 ```
 
+The Kiro agent is reached through `kiro-cli` by default, or through `KIRO_AGENT_URL`
+when deployed (see `.env.example`).
+
 Add a webhook on your repo pointing at the deployed URL (`/api/webhook`),
 selecting `push` and `pull_request` events, with your webhook secret.
 
@@ -38,8 +41,9 @@ selecting `push` and `pull_request` events, with your webhook secret.
 
 ```
 .kiro/            # Kiro steering + specs (required at repo root for Kiroween)
-api/webhook.ts    # Vercel serverless entrypoint
-src/              # webhook, diff, story, comment, audio, cache
+api/              # Vercel entrypoints: webhook, health
+src/              # webhook, diff, story, comment, audio, cache, worker
+public/           # sample-reading.mp3 (placeholder drone, replace with a real narration)
 tests/            # Vitest: signature check, diff summary, story schema
 PRD.md            # Product Requirements Document v1
 ```
